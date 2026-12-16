@@ -8,28 +8,49 @@ from matplotlib.patches import Rectangle
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import re
+import threading
+import time
+import requests
 
-import streamlit as st
-import pandas as pd
+def keep_app_awake():
+    url = st.secrets.get("APP_URL", "https://fencingdashboard-2025.streamlit.app/")
+    while True:
+        try:
+            requests.get(url, timeout=10)
+        except:
+            pass
+        time.sleep(1500)  # ping every ~25 minutes
+
+# Start the background thread
+threading.Thread(target=keep_app_awake, daemon=True).start()
 
 def load_data():
-    st.subheader("Upload Data Files")
+    """
+    Load both CSV files from the 'data' folder (same level as this file).
+    Works perfectly with your current folder structure.
+    """
+    # Automatically find the 'data' folder next to this file
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    data_folder = os.path.join(current_dir, "data")
     
-    uploaded_main = st.file_uploader(
-        "Upload Main Data (Fencing preseason Final Data.csv)", 
-        type="csv"
-    )
-    uploaded_iso = st.file_uploader(
-        "Upload Isokinetic Data (Fencing_Preseason_Isokinetic data.csv)", 
-        type="csv"
-    )
+    main_file = os.path.join(data_folder, "Fencing preseason Final Data.csv")
+    iso_file = os.path.join(data_folder, "Fencing_Preseason_Isokinetic data.csv")
     
-    if uploaded_main is None or uploaded_iso is None:
-        st.info("Please upload both CSV files to continue.")
-        st.stop()
+    # Friendly error if files are missing
+    if not os.path.exists(main_file):
+        raise FileNotFoundError(
+            f"File not found:\n{main_file}\n\n"
+            "Please make sure 'Fencing preseason Final Data.csv' is in the 'data' folder."
+        )
+    if not os.path.exists(iso_file):
+        raise FileNotFoundError(
+            f"File not found:\n{iso_file}\n\n"
+            "Please make sure 'Fencing_Preseason_Isokinetic data.csv' is in the 'data' folder."
+        )
     
-    df_main = pd.read_csv(uploaded_main, encoding='latin-1')
-    df_iso = pd.read_csv(uploaded_iso, encoding='latin-1')
+    # Load with correct encoding
+    df_main = pd.read_csv(main_file, encoding='latin-1')
+    df_iso = pd.read_csv(iso_file, encoding='latin-1')
     
     # Clean column names
     df_main.columns = df_main.columns.str.strip()
@@ -65,44 +86,62 @@ if __name__ == "__main__":
     print(f"Isokinetic data: {iso.shape}")
 
 
-# Jump height
 def plot_jump_height(df, athlete_name):
     """
     Creates the exact Jump Height (CM) graph from your Jupyter notebook.
     Works dynamically for any selected athlete.
+    Returns None silently if no data (no error, no message).
     """
     # Filter athlete
     row = df[df['Athletes'] == athlete_name]
     if row.empty:
-        return None
-    
+        return None  # No crash, just empty space
+
     athlete = row.iloc[0]
-    mean_sep = pd.to_numeric(athlete.get('CMJ MEAN Jump Height (Imp-Mom) (cm)'), errors='coerce')
+
+    # Robust column search (handles cleaned names with/without spaces or units)
+    possible_cols = [
+        'CMJ MEAN Jump Height (Imp-Mom)(cm)',
+        'CMJ MEAN Jump Height (Imp-Mom) (cm)',
+        'CMJ MEAN Jump Height (Imp-Mom)'
+    ]
+    
+    col = None
+    for c in possible_cols:
+        if c in df.columns:
+            col = c
+            break
+    
+    if col is None:
+        return None  # Column not found → empty space
+
+    mean_sep = pd.to_numeric(athlete.get(col), errors='coerce')
     
     if pd.isna(mean_sep):
-        return None  # No data
-    
+        return None  # No data → empty space (no error)
+
+    # ── Your original plotting logic (unchanged) ──
     years = [2025, 2026, 2027]
     mean_values = [mean_sep, np.nan, np.nan]
-    
+
     fig, ax = plt.subplots(figsize=(45, 40))
-    
+
     # Main line + points
     ax.plot(years, mean_values,
             marker='o', markersize=60, linewidth=3.5,
             color='#003366', label='MEAN Jump Height', zorder=3)
-    
+
     # Highlight 2025
     ax.plot(2025, mean_sep, 'o', markersize=100, color='#003366', zorder=7)
     ax.text(2025, mean_sep - 2, f"{mean_sep:.1f}", ha='center', va='top',
             fontweight='bold', color='#003366', fontsize=60)
-    
+
     # "No Data" labels
     for y in [2026, 2027]:
         ax.text(y, 30, "No Data", ha='center', va='center', fontsize=45,
                 color='gray', style='italic', alpha=0.7)
-    
-    # Formatting (exactly like your code)
+
+    # Formatting (exactly like your original)
     ax.set_xlim(2024.5, 2027.5)
     ax.set_ylim(0, 80)
     ax.tick_params(axis='y', labelsize=60, width=3, length=8)
@@ -111,10 +150,10 @@ def plot_jump_height(df, athlete_name):
     ax.set_ylabel('Jump Height (cm)', fontsize=60, fontweight='bold')
     ax.grid(True, axis='y', linestyle='-', color='lightgray', alpha=0.7, linewidth=0.8)
     ax.grid(True, axis='x', linestyle='-', color='lightgray', alpha=0.3)
-    
+
     ax.legend(loc='upper center', bbox_to_anchor=(0.5, 0.92),
               ncol=2, frameon=True, fancybox=True, shadow=True, fontsize=60)
-    
+
     # Clean look
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
@@ -122,10 +161,9 @@ def plot_jump_height(df, athlete_name):
     ax.spines['bottom'].set_color('lightgray')
     ax.set_facecolor('#f8f9fa')
     fig.patch.set_facecolor('white')
-    
+
     plt.tight_layout(rect=[0, 0, 1, 0.92])
     return fig
-
 # CMJ Peak Power
 def plot_peak_power_bw(df, athlete_name):
     """
@@ -767,7 +805,7 @@ def plot_ybalance_directional(df, athlete_name):
         mode='lines+markers',
         name='Left Leg',
         line=dict(color='blue'),
-        marker=dict(size=15)
+        marker=dict(size=12)
     ))
     
     # Right Leg (Orange)
@@ -777,7 +815,7 @@ def plot_ybalance_directional(df, athlete_name):
         mode='lines+markers',
         name='Right Leg',
         line=dict(color='orange'),
-        marker=dict(size=15)
+        marker=dict(size=12)
     ))
     
     # Normative line at 94%
@@ -790,7 +828,7 @@ def plot_ybalance_directional(df, athlete_name):
         x=1.0, y=1.0,
         text="Diff Normative Value: <4%",
         showarrow=False,
-        font=dict(size=13),
+        font=dict(size=10),
         bgcolor="white",
         opacity=True,
         xanchor="right", yanchor="top"
@@ -807,7 +845,7 @@ def plot_ybalance_directional(df, athlete_name):
                 x=mid_x,
                 text=f"{diff:.1f}%",
                 showarrow=False,
-                font=dict(size=15),
+                font=dict(size=12),
                 bgcolor="white",
                 opacity=0.8
             )
@@ -817,9 +855,9 @@ def plot_ybalance_directional(df, athlete_name):
         title='',
         yaxis_title='Test Metric',
         xaxis_title='Reach Percentage (%)',
-        height=800,  # MUCH BIGGER
-        width=1200,
-        font=dict(family="Arial Black", size=13, color="black"),
+        height=600,  # MUCH BIGGER
+        width=1600,
+        font=dict(family="Arial Black", size=12, color="black"),
         showlegend=True,
         legend=dict(x=1.0, y=0.9, xanchor="right", yanchor="top"),
         template='plotly_white',
@@ -834,7 +872,8 @@ def plot_ybalance_directional(df, athlete_name):
         fig.update_xaxes(range=[max(0, x_min), x_max])
     
     return fig
-    
+
+#CMJ   
 def plot_cmj_vs_team(df, athlete_name):
     # Clean columns (your ultimate cleaning)
     df = df.copy()
@@ -928,7 +967,7 @@ def plot_cmj_vs_team(df, athlete_name):
                 y=main_labels,
                 mode='markers',
                 name=athlete_name,
-                marker=dict(color='#2ca02c', size=[abs(v) * 0.5 for v in main_athlete_vals], sizemode='area', sizemin=20,
+                marker=dict(color='#2ca02c', size=[abs(v) * 0.5 for v in main_athlete_vals], sizemode='area', sizemin=15,
                             line=dict(width=1, color='black')),
                 hovertemplate='<b>%{y}</b><br>Athlete: %{x:.1f}<extra></extra>',
                 legendgroup="athlete"
@@ -941,7 +980,7 @@ def plot_cmj_vs_team(df, athlete_name):
                 y=main_labels,
                 mode='markers',
                 name=f'{athlete_gender} Team Average',
-                marker=dict(color='#ff7f0e', size=[abs(v) * 0.5 for v in main_team_vals], sizemode='area', sizemin=20,
+                marker=dict(color='#ff7f0e', size=[abs(v) * 0.5 for v in main_team_vals], sizemode='area', sizemin=15,
                             line=dict(width=1, color='black')),
                 hovertemplate='<b>%{y}</b><br>Team Avg: %{x:.1f}<extra></extra>',
                 legendgroup="team"
@@ -972,7 +1011,7 @@ def plot_cmj_vs_team(df, athlete_name):
                 mode='markers',
                 name=f'{athlete_gender} Team Average',
                 showlegend=False,
-                marker=dict(color='#ff7f0e', size=rsi_team * 80, sizemode='area', sizemin=20,
+                marker=dict(color='#ff7f0e', size=rsi_team * 60, sizemode='area', sizemin=20,
                             line=dict(width=1, color='black')),
                 hovertemplate='<b>%{y}</b><br>Team Avg: %{x:.3f}<extra></extra>',
                 legendgroup="team"
@@ -982,8 +1021,8 @@ def plot_cmj_vs_team(df, athlete_name):
 
     # === LAYOUT ===
     fig.update_layout(
-        height=800,
-        width=1200,
+        height=600,
+        width=1600,
         template="plotly_white",
         legend=dict(yanchor="top", y=0.99, xanchor="left", x=0.01,
                     bgcolor="rgba(255,255,255,0.9)", bordercolor="black", borderwidth=1),
@@ -1000,5 +1039,6 @@ def plot_cmj_vs_team(df, athlete_name):
     if rsi_ok:
         fig.update_xaxes(range=[0, 1], tick0=0, dtick=0.1, row=2, col=1)
         fig.update_yaxes(tickvals=[0], ticktext=[rsi_label], row=2, col=1)
+
 
     return fig
