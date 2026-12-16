@@ -35,7 +35,6 @@ st.markdown("""
     .stApp { background-color: #f5f7fa; }
 </style>
 """, unsafe_allow_html=True)
-
 # === LOAD & CLEAN DATA ===
 @st.cache_data
 def load_and_clean():
