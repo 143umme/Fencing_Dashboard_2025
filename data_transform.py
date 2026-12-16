@@ -9,33 +9,27 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import re
 
+import streamlit as st
+import pandas as pd
+
 def load_data():
-    """
-    Load both CSV files from the 'data' folder (same level as this file).
-    Works perfectly with your current folder structure.
-    """
-    # Automatically find the 'data' folder next to this file
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    data_folder = os.path.join(current_dir, "data")
+    st.subheader("Upload Data Files")
     
-    main_file = os.path.join(data_folder, "Fencing preseason Final Data.csv")
-    iso_file = os.path.join(data_folder, "Fencing_Preseason_Isokinetic data.csv")
+    uploaded_main = st.file_uploader(
+        "Upload Main Data (Fencing preseason Final Data.csv)", 
+        type="csv"
+    )
+    uploaded_iso = st.file_uploader(
+        "Upload Isokinetic Data (Fencing_Preseason_Isokinetic data.csv)", 
+        type="csv"
+    )
     
-    # Friendly error if files are missing
-    if not os.path.exists(main_file):
-        raise FileNotFoundError(
-            f"File not found:\n{main_file}\n\n"
-            "Please make sure 'Fencing preseason Final Data.csv' is in the 'data' folder."
-        )
-    if not os.path.exists(iso_file):
-        raise FileNotFoundError(
-            f"File not found:\n{iso_file}\n\n"
-            "Please make sure 'Fencing_Preseason_Isokinetic data.csv' is in the 'data' folder."
-        )
+    if uploaded_main is None or uploaded_iso is None:
+        st.info("Please upload both CSV files to continue.")
+        st.stop()
     
-    # Load with correct encoding
-    df_main = pd.read_csv(main_file, encoding='latin-1')
-    df_iso = pd.read_csv(iso_file, encoding='latin-1')
+    df_main = pd.read_csv(uploaded_main, encoding='latin-1')
+    df_iso = pd.read_csv(uploaded_iso, encoding='latin-1')
     
     # Clean column names
     df_main.columns = df_main.columns.str.strip()
